@@ -34,6 +34,8 @@ runs:
           to_entries
           | map(select(.key | test("(^|--)tag_name$")))
           | map(.value) | unique | .[]' <<<"$RELEASE_OUTPUTS")
+        failed=0
         for tag in $tags; do
-          bash "$GITHUB_ACTION_PATH/credits.sh" "$tag"
+          bash "$GITHUB_ACTION_PATH/credits.sh" "$tag" || { echo "::warning::release-credits failed for $tag"; failed=1; }
         done
+        exit "$failed"

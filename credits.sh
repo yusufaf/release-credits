@@ -9,13 +9,17 @@ MARKER='<!-- release-credits -->'
 
 # Reads GitHub-generated release notes on stdin. Prints each contributor login
 # once, in order of first appearance, one per line, without the leading "@".
-# Leaves out bots (logins ending in "[bot]") and every login in $EXCLUDE.
+# Leaves out bots (logins ending in "[bot]", Copilot, ghost) and every login
+# in $EXCLUDE.
 contributors() {
     # Only GitHub writes " by @login in https://", so commit-title text such as
     # "@ts-ignore" is never mistaken for a login.
     sed -nE 's#^\* .* by @([A-Za-z0-9-]+(\[bot\])?) in https://.*#\1#p' |
         awk -v exclude="${EXCLUDE:-}" '
-            BEGIN { n = split(exclude, list, " "); for (i = 1; i <= n; i++) skip[tolower(list[i])] = 1 }
+            BEGIN {
+                skip["copilot"] = skip["ghost"] = 1
+                n = split(exclude, list, " "); for (i = 1; i <= n; i++) skip[tolower(list[i])] = 1
+            }
             /\[bot\]$/ || skip[tolower($0)] || seen[tolower($0)]++ { next }
             { print }'
 }
@@ -42,36 +46,46 @@ join_mentions() {
     printf '%s' "$out"
 }
 
-# The previous release of the same component: same text before the version
-# ("web-" for web-v1.2.3, "" for v1.2.3), created before this release.
+# Reads tag names on stdin and prints the one just before tag $1 of the same
+# component: same text before the version ("web-" for web-v1.2.3, "" for
+# v1.2.3), highest lower version. A stable release skips prereleases.
+pick_previous() {
+    jq -Rrs --arg tag "$1" '
+        def key($p):
+            select(startswith($p)) | .[($p | length):]
+            | select(test("^v?[0-9]+\\.[0-9]+\\.[0-9]+(-.+)?$"))
+            | ltrimstr("v")
+            | capture("^(?<n>[0-9]+\\.[0-9]+\\.[0-9]+)(-(?<pre>.+))?$")
+            | [(.n | split(".") | map(tonumber)), (if .pre then 0 else 1 end), (.pre // "")]
+            | flatten;
+        ($tag | sub("v?[0-9]+\\.[0-9]+\\.[0-9]+.*$"; "")) as $p
+        | ([$tag | key($p)][0]) as $cur
+        | [split("\n")[] | select(. != "" and . != $tag)
+            | {name: ., key: ([key($p)][0])}
+            | select(.key != null and $cur != null and .key < $cur
+                and ($cur[3] == 0 or .key[3] == 1))]
+        | max_by(.key) | .name // empty'
+}
+
+# Uses tags rather than releases, so repos that tag without publishing
+# releases still get the right range.
 previous_tag() {
-    local tag=$1 created=$2 prefix
-    prefix=$(sed -E 's/v?[0-9]+\.[0-9]+\.[0-9]+.*$//' <<<"$tag")
-    gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
-        jq -rs --arg p "$prefix" --arg tag "$tag" --arg created "$created" '
-            add
-            | map(select(
-                (.draft | not)
-                and .tag_name != $tag
-                and .created_at < $created
-                and (.tag_name | startswith($p))
-                and (.tag_name[($p | length):] | test("^v?[0-9]+\\.[0-9]+\\.[0-9]+(-.+)?$"))))
-            | sort_by(.created_at) | last | .tag_name // empty'
+    gh api "repos/$GH_REPO/git/matching-refs/tags/" --jq '.[].ref | ltrimstr("refs/tags/")' |
+        pick_previous "$1"
 }
 
 main() {
-    local tag=$1 release body created prev notes
+    local tag=$1 release body prev notes
     local -a logins
     release=$(gh api "repos/$GH_REPO/releases/tags/$tag")
     body=$(jq -r '.body // ""' <<<"$release")
-    created=$(jq -r .created_at <<<"$release")
 
     if grep -qF "$MARKER" <<<"$body"; then
         echo "$tag already has a contributors section"
         return 0
     fi
 
-    prev=$(previous_tag "$tag" "$created")
+    prev=$(previous_tag "$tag")
     notes=$(gh api -X POST "repos/$GH_REPO/releases/generate-notes" \
         -f tag_name="$tag" ${prev:+-f previous_tag_name="$prev"} --jq .body)
 
