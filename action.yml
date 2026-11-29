@@ -5,8 +5,8 @@ description: >-
 inputs:
   release-outputs:
     description: >-
-      The release-please-action step outputs as JSON:
-      `${{ toJSON(steps.release.outputs) }}`.
+      The release-please-action step outputs as JSON, made with toJSON() on
+      that step's outputs.
     required: true
   token:
     description: Token that can edit releases (contents write).
