@@ -1,0 +1,39 @@
+name: release-credits
+description: >-
+  Append a contributors section (with @mentions and GitHub's "New Contributors"
+  list) to each GitHub release that release-please just created.
+inputs:
+  release-outputs:
+    description: >-
+      The release-please-action step outputs as JSON:
+      `${{ toJSON(steps.release.outputs) }}`.
+    required: true
+  token:
+    description: Token that can edit releases (contents write).
+    required: true
+  exclude:
+    description: Space-separated logins to leave out. Bots (`*[bot]`) are always left out.
+    required: false
+    default: ''
+  dry-run:
+    description: Print the new release body instead of saving it.
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        RELEASE_OUTPUTS: ${{ inputs.release-outputs }}
+        EXCLUDE: ${{ inputs.exclude }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        tags=$(jq -r '
+          to_entries
+          | map(select(.key | test("(^|--)tag_name$")))
+          | map(.value) | unique | .[]' <<<"$RELEASE_OUTPUTS")
+        for tag in $tags; do
+          bash "$GITHUB_ACTION_PATH/credits.sh" "$tag"
+        done
