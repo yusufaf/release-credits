@@ -13,5 +13,5 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: shellcheck credits.sh test/test.sh
+      - run: shellcheck -x credits.sh test/test.sh
       - run: bash test/test.sh

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-# shellcheck source=../credits.sh
+# shellcheck source=SCRIPTDIR/../credits.sh
 source ../credits.sh
 
 fail=0
